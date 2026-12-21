@@ -1,0 +1,44 @@
+name: Build Dylib (Theos)
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Theos & iPhoneOS 14.5 SDK
+        run: |
+          brew install ldid dpkg xz
+          git clone --recursive --depth 1 https://github.com/theos/theos.git "$HOME/theos"
+          curl -L https://github.com/theos/sdks/archive/refs/heads/master.tar.gz -o /tmp/sdks.tar.gz
+          mkdir -p /tmp/sdks
+          tar -xzf /tmp/sdks.tar.gz -C /tmp/sdks --strip-components=1
+          cp -r /tmp/sdks/iPhoneOS14.5.sdk "$HOME/theos/sdks/"
+          rm -rf /tmp/sdks /tmp/sdks.tar.gz
+
+      - name: Build Tweak (.dylib & .deb)
+        env:
+          THEOS: ${{ runner.home }}/theos
+        run: |
+          EXTRA_LD=""
+          if clang -Wl,-ld_classic -x c - -o /dev/null <<<'int main(){return 0;}' 2>/dev/null; then
+            EXTRA_LD="-Wl,-ld_classic"
+          fi
+          make clean
+          make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=rootless ADDITIONAL_LDFLAGS="$EXTRA_LD"
+          mkdir -p packages/dylib
+          find .theos/obj -name "*.dylib" -exec cp -f {} packages/dylib/ \;
+          ls -la packages packages/dylib
+
+      - name: Upload Dylib & Package Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: qphungios-dylib
+          path: |
+            packages/dylib/*.dylib
+            packages/*.deb
